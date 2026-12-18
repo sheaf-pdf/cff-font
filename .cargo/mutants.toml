@@ -203,21 +203,21 @@ exclude_re = [
     '''^src/subset\.rs:\d+:\d+: replace > with >= in Plan<'p, 'a>::encoding$''',
     # lowest[k] is None for every k past the subset's glyphs, so the loop
     # stops there either way
-    '''^src/subset\.rs:1168:21: replace \+ with \* in Plan<'p, 'a>::encoding$''',
+    '''^src/subset\.rs:1169:21: replace \+ with \* in Plan<'p, 'a>::encoding$''',
     # as above: lowest[len] is None
-    '''^src/subset\.rs:1168:25: replace < with <= in Plan<'p, 'a>::encoding$''',
+    '''^src/subset\.rs:1169:25: replace < with <= in Plan<'p, 'a>::encoding$''',
     # a tie can't happen: 256 codes take format 1 only, of at most one more
     # range than the first 255's, so its size is never the 255's form plus 4
-    '''^src/subset\.rs:1183:22: replace < with <= in Plan<'p, 'a>::encoding$''',
+    '''^src/subset\.rs:1184:22: replace < with <= in Plan<'p, 'a>::encoding$''',
     # the Private offset's place is read only to write a name-keyed font's
     # Private entry, which a CIDFont or a font without a Private DICT doesn't
     # write
     '''^src/subset\.rs:\d+:\d+: replace && with \|\| in Plan<'p, 'a>::place$''',
     # a Top DICT keeps FDArray only with ROS (Fault::Misplaced otherwise),
     # where the subset is a CIDFont
-    '''^src/subset\.rs:1372:38: replace match guard cid with true in Plan<'p, 'a>::top$''',
+    '''^src/subset\.rs:1373:38: replace match guard cid with true in Plan<'p, 'a>::top$''',
     # as above, for FDSelect
-    '''^src/subset\.rs:1375:39: replace match guard cid with true in Plan<'p, 'a>::top$''',
+    '''^src/subset\.rs:1376:39: replace match guard cid with true in Plan<'p, 'a>::top$''',
     # reached only by a non-CID subset's FDArray or FDSelect, which its Top
     # DICT never keeps
     '''^src/subset\.rs:\d+:\d+: delete match arm Operator::FdArray \| Operator::FdSelect in Plan<'p, 'a>::top$''',
