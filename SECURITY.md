@@ -25,13 +25,17 @@ include:
   `Limits` doesn't bound.
 
 Known, and bounded by `Limits` (the README's "Hazards" says how far under
-`Limits::DEFAULT`): a subset of a CIDFont whose Font DICTs share one Private
-DICT writes that DICT's subroutines once for each Font DICT, so its output and
-work grow with the Font DICTs as well as the input; a drawing's work grows with
-the calls a glyph makes, which an analysis doesn't; and a `Vec` sink holds a
-fault for each one given, which grows with the work. Each stops at the limit
-it's given. A way past a limit, or a cost of the same kind under it that the
-README doesn't name, is in scope.
+`Limits::DEFAULT`): in a CIDFont whose Font DICTs share one Private DICT, a
+closure (`Font::closure`, and `Font::subset` through it) runs that DICT's
+subroutines once for each Font DICT its glyphs take, and a subset writes them
+once for each, so the work and the output grow with the Font DICTs as well as
+the input, the work bounded by `Limits::work` and the output by
+`Limits::output`, which is held once the closure is made; a drawing's work
+grows with the calls a glyph makes, which an analysis doesn't; a unit of
+work's time varies with what's run, some eight times over; and a `Vec` sink
+holds a fault for each one given, which grows with the work. Each stops at the
+limit it's given. A way past a limit, or a cost of the same kind under it that
+the README doesn't name, is in scope.
 
 When reporting an issue, please include the triggering input bytes (or a
 minimal reproducer), the call made, and the `Limits` and `Reading` used.

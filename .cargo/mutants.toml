@@ -185,12 +185,12 @@ exclude_re = [
     '^src/strings\.rs:\d+:\d+: replace < with >$',
     # out.len() + bytes near isize::MAX can't be reached (the output limit is
     # far below it), and try_reserve_exact past it gives the same TooLarge
-    '^src/subset\.rs:404:31: replace > with == in subset$',
+    '^src/subset\.rs:409:31: replace > with == in subset$',
     # as above: unreachable, and the same error past it
-    '^src/subset\.rs:404:31: replace > with >= in subset$',
+    '^src/subset\.rs:409:31: replace > with >= in subset$',
     # `found` is 0 whenever an added string is found: two are added at the
     # most, ROS's, and the second finds only the first
-    '''^src/subset\.rs:700:67: replace \+ with - in Strings<'a, 'k>::find_or_add$''',
+    '''^src/subset\.rs:705:67: replace \+ with - in Strings<'a, 'k>::find_or_add$''',
     # every SID the subset looks up names a string it kept: the kept glyphs'
     # names, the written DICTs' SID entries and ROS's, each kept before it's
     # looked up
@@ -203,21 +203,21 @@ exclude_re = [
     '''^src/subset\.rs:\d+:\d+: replace > with >= in Plan<'p, 'a>::encoding$''',
     # lowest[k] is None for every k past the subset's glyphs, so the loop
     # stops there either way
-    '''^src/subset\.rs:1169:21: replace \+ with \* in Plan<'p, 'a>::encoding$''',
+    '''^src/subset\.rs:1174:21: replace \+ with \* in Plan<'p, 'a>::encoding$''',
     # as above: lowest[len] is None
-    '''^src/subset\.rs:1169:25: replace < with <= in Plan<'p, 'a>::encoding$''',
+    '''^src/subset\.rs:1174:25: replace < with <= in Plan<'p, 'a>::encoding$''',
     # a tie can't happen: 256 codes take format 1 only, of at most one more
     # range than the first 255's, so its size is never the 255's form plus 4
-    '''^src/subset\.rs:1184:22: replace < with <= in Plan<'p, 'a>::encoding$''',
+    '''^src/subset\.rs:1189:22: replace < with <= in Plan<'p, 'a>::encoding$''',
     # the Private offset's place is read only to write a name-keyed font's
     # Private entry, which a CIDFont or a font without a Private DICT doesn't
     # write
     '''^src/subset\.rs:\d+:\d+: replace && with \|\| in Plan<'p, 'a>::place$''',
     # a Top DICT keeps FDArray only with ROS (Fault::Misplaced otherwise),
     # where the subset is a CIDFont
-    '''^src/subset\.rs:1373:38: replace match guard cid with true in Plan<'p, 'a>::top$''',
+    '''^src/subset\.rs:1378:38: replace match guard cid with true in Plan<'p, 'a>::top$''',
     # as above, for FDSelect
-    '''^src/subset\.rs:1376:39: replace match guard cid with true in Plan<'p, 'a>::top$''',
+    '''^src/subset\.rs:1381:39: replace match guard cid with true in Plan<'p, 'a>::top$''',
     # reached only by a non-CID subset's FDArray or FDSelect, which its Top
     # DICT never keeps
     '''^src/subset\.rs:\d+:\d+: delete match arm Operator::FdArray \| Operator::FdSelect in Plan<'p, 'a>::top$''',
