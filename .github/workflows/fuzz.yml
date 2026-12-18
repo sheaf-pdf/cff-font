@@ -1,0 +1,135 @@
+name: Fuzz
+
+# Every fuzz target, live, on every pull request and every push to main;
+# and twice weekly, and by hand, a long run of each that keeps what it
+# found as the corpus the next runs begin from.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "23 4 * * 1,4"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A pull request's run is cancelled when a newer push to it starts one. A
+# re-run cancels nothing. Every other run is a group of its own.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.run_attempt == 1 }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  # The nightly the targets build on, and cargo-fuzz and just; bump on
+  # purpose.
+  FUZZ_TOOLCHAIN: nightly-2026-10-16
+  CARGO_FUZZ_VERSION: "0.13.2"
+  JUST_VERSION: "1.59.0"
+
+# The corpora are GitHub's cache, a key a target and a run: a pull request
+# or a push restores each target's newest and saves nothing, and the
+# scheduled run saves what it kept. No build cache shares the repository's
+# 10 GB with them, so none evicts them; each is a few MB.
+jobs:
+  # Each target its own job: the seeds written, its corpus and the seeds
+  # replayed under AddressSanitizer, then `seconds` of live mutation. Each
+  # target's seconds are as many as keep its job within twelve minutes, as
+  # measured on a four-thread machine like GitHub's runner (cold builds,
+  # the corpus replayed, the inputs read), aiming at 100,000 executions:
+  # there `cff` made about 92,000 in its 520 s and `subset` 88,000 in its
+  # 500 s, and `charstrings`, whose replay is the longest, 67,000 in 420 s,
+  # 10 s more than it's given.
+  fuzz-pr:
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    name: Fuzz ${{ matrix.target }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: cff
+            seconds: 520
+          - target: charstrings
+            seconds: 410
+          - target: subset
+            seconds: 500
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.FUZZ_TOOLCHAIN }}
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-fuzz@${{ env.CARGO_FUZZ_VERSION }}
+      - uses: extractions/setup-just@v4
+        with:
+          just-version: ${{ env.JUST_VERSION }}
+      - uses: actions/cache/restore@v6
+        with:
+          path: fuzz/corpus/${{ matrix.target }}
+          key: fuzz-corpus-${{ matrix.target }}-${{ github.run_id }}
+          restore-keys: fuzz-corpus-${{ matrix.target }}-
+      - name: Replayed, then fuzzed live
+        run: just fuzz-pr ${{ matrix.target }} ${{ matrix.seconds }}
+      - name: Keep what it found
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: fuzz-artifacts-${{ matrix.target }}
+          path: fuzz/artifacts/${{ matrix.target }}
+          retention-days: 30
+
+  # Two hours of each target on every core, from its corpus and the seeds;
+  # then the corpus cut down to what keeps its coverage, and saved.
+  fuzz:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    name: Fuzz ${{ matrix.target }} for two hours
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [cff, charstrings, subset]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.FUZZ_TOOLCHAIN }}
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-fuzz@${{ env.CARGO_FUZZ_VERSION }}
+      - uses: extractions/setup-just@v4
+        with:
+          just-version: ${{ env.JUST_VERSION }}
+      - uses: actions/cache/restore@v6
+        with:
+          path: fuzz/corpus/${{ matrix.target }}
+          key: fuzz-corpus-${{ matrix.target }}-${{ github.run_id }}
+          restore-keys: fuzz-corpus-${{ matrix.target }}-
+      - name: Fuzzed
+        run: just fuzz ${{ matrix.target }} 7200 "$(nproc)"
+      - name: Keep what it found
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: fuzz-artifacts-${{ matrix.target }}
+          path: fuzz/artifacts/${{ matrix.target }}
+          retention-days: 30
+      - name: The corpus minimized
+        if: success()
+        run: just fuzz-cmin ${{ matrix.target }}
+      # Kept even where the run found a crash, the corpus it grew till
+      # then minimized or not: the next run begins from it.
+      - uses: actions/cache/save@v6
+        if: ${{ !cancelled() }}
+        with:
+          path: fuzz/corpus/${{ matrix.target }}
+          key: fuzz-corpus-${{ matrix.target }}-${{ github.run_id }}

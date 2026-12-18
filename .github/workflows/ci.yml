@@ -1,0 +1,353 @@
+name: CI
+
+# Every check runs on every pull request and every push to main: the crate
+# is a parser of untrusted input with no dependency but thiserror, and its
+# whole suite is cheap beside what a missed bug costs. A weekly run checks
+# the same on the newest stable Rust and runs the full mutants pass; a run
+# by hand does both too.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A pull request's run is cancelled when a newer push to it starts one: its
+# newest commit is the one checked to the end. A re-run cancels nothing.
+# Every other run is a group of its own.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.run_attempt == 1 }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  # The tools, pinned; bump on purpose (SEMVER_TOOLCHAIN and
+  # SEMVER_CHECKS_VERSION together, as the checks read the toolchain's
+  # rustdoc JSON).
+  JUST_VERSION: "1.59.0"
+  NEXTEST_VERSION: "0.9.152"
+  SEMVER_TOOLCHAIN: "1.99"
+  SEMVER_CHECKS_VERSION: "0.51.0"
+  AUDIT_VERSION: "0.23.0"
+  KANI_VERSION: "0.67.0"
+  MUTANTS_VERSION: "27.1.0"
+  # The nightly `unlocked` checks the least versions on, the fuzz targets'.
+  FUZZ_TOOLCHAIN: nightly-2026-10-16
+
+# Each job's work is a recipe of the justfile, so a developer runs what CI
+# runs: `just ci` runs every job here but `windows`, `mutants-shards`,
+# `mutants-diff`, `mutants`, `audit` and `unlocked`, each its own recipe
+# (the justfile's `ci` says why). No job keeps a build cache: the crate and
+# its few dependencies build in a minute or two, and the repository's
+# cache holds the fuzz corpora (fuzz.yml) and the PDFium build the oracle's
+# action keeps, and nothing that could evict them.
+jobs:
+  check:
+    name: Format, lints, fuzz build, tests and docs
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest@${{ env.NEXTEST_VERSION }}
+      - uses: extractions/setup-just@v4
+        with:
+          just-version: ${{ env.JUST_VERSION }}
+      - name: Formatting
+        run: just fmt
+      - name: Clippy
+        run: just clippy
+      - name: The fuzz targets, built as cargo-fuzz builds them
+        run: just fuzzing
+      - name: Tests and doctests
+        run: just test
+      - name: Documentation
+        run: just doc
+
+  msrv:
+    name: Tests on the MSRV
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install the toolchain Cargo.toml's rust-version names
+        run: |
+          tc=$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+          rustup toolchain install "$tc" --profile minimal --no-self-update
+          rustup target add thumbv6m-none-eabi --toolchain "$tc"
+      - uses: extractions/setup-just@v4
+        with:
+          just-version: ${{ env.JUST_VERSION }}
+      - name: The library built, and every test and doctest run, on the MSRV
+        run: just msrv
+
+  no-std:
+    name: Without std
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+          targets: thumbv6m-none-eabi, wasm32-unknown-unknown
+      - uses: extractions/setup-just@v4
+        with:
+          just-version: ${{ env.JUST_VERSION }}
+      - name: thumbv6m-none-eabi built, wasm32-unknown-unknown linted
+        run: just no-std
+
+  windows:
+    name: Tests on Windows
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest@${{ env.NEXTEST_VERSION }}
+      - uses: extractions/setup-just@v4
+        with:
+          just-version: ${{ env.JUST_VERSION }}
+      # just runs a recipe's lines with `sh`, which Git for Windows gives
+      # the runner. The PDFium set's files are read byte for byte, as
+      # .gitattributes keeps them through a Windows checkout.
+      - name: Tests and doctests
+        run: just test
+
+  package:
+    name: Package
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: extractions/setup-just@v4
+        with:
+          just-version: ${{ env.JUST_VERSION }}
+      - name: The package crates.io would get, built and its files checked
+        run: just package
+
+  semver:
+    name: Published API
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.SEMVER_TOOLCHAIN }}
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-semver-checks@${{ env.SEMVER_CHECKS_VERSION }}
+      - uses: extractions/setup-just@v4
+        with:
+          just-version: ${{ env.JUST_VERSION }}
+      - name: The public API against the version on crates.io
+        run: just semver
+
+  pdfium:
+    name: PDFium's answers
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: extractions/setup-just@v4
+        with:
+          just-version: ${{ env.JUST_VERSION }}
+      # pdfium-oracle at the version pdfium-oracle.lock names, from its
+      # release, its SHA-256 and attestation verified; then the build the
+      # lock pins, into target/, held to the lock's SHA-256s and its own
+      # attestation verified. The action's token reaches the download and
+      # the fetch alone: no later step, and no process that binds PDFium,
+      # has it. The action's tag is the lock's version.
+      - uses: sheaf-pdf/pdfium-oracle@v0.2.1
+      - name: The cases, the pins, every answer, and the crate held to them
+        run: just test-pdfium
+
+  kani:
+    name: Kani proofs
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install Kani
+        run: |
+          cargo install --locked kani-verifier --version "$KANI_VERSION"
+          cargo kani setup
+      - uses: extractions/setup-just@v4
+        with:
+          just-version: ${{ env.JUST_VERSION }}
+      - name: Every proof
+        run: just kani
+
+  # A pull request's mutants: those of the library's lines it touches,
+  # listed first (nothing built), then a job a shard of 25, 20 shards at
+  # the most, each building and testing its mutants two at a time. A
+  # change to the tests alone selects none, and runs no shard.
+  mutants-shards:
+    if: github.event_name == 'pull_request'
+    name: The mutants a change touches
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      count: ${{ steps.list.outputs.count }}
+      shards: ${{ steps.list.outputs.shards }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-mutants@${{ env.MUTANTS_VERSION }}
+      - uses: extractions/setup-just@v4
+        with:
+          just-version: ${{ env.JUST_VERSION }}
+      - name: Listed, and shared out
+        id: list
+        run: just mutants-shards "origin/$GITHUB_BASE_REF" >> "$GITHUB_OUTPUT"
+
+  mutants-diff:
+    needs: mutants-shards
+    if: github.event_name == 'pull_request' && needs.mutants-shards.outputs.count != '0'
+    name: Mutants ${{ matrix.shard }} of the change
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.mutants-shards.outputs.shards) }}
+    env:
+      CARGO_MUTANTS_JOBS: 2
+      CARGO_BUILD_JOBS: 2
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-mutants@${{ env.MUTANTS_VERSION }}
+      - uses: extractions/setup-just@v4
+        with:
+          just-version: ${{ env.JUST_VERSION }}
+      - name: Each mutant built and tested
+        run: just mutants-diff "origin/$GITHUB_BASE_REF" "${{ matrix.shard }}"
+      - name: What was missed
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: mutants-diff-${{ strategy.job-index }}
+          path: target/mutants
+          retention-days: 30
+
+  # The full pass, weekly and by hand, in six shards of about 500 mutants,
+  # each about three hours, under GitHub's six a job.
+  mutants:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    name: Mutants ${{ matrix.shard }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ["0/6", "1/6", "2/6", "3/6", "4/6", "5/6"]
+    env:
+      CARGO_MUTANTS_JOBS: 2
+      CARGO_BUILD_JOBS: 2
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-mutants@${{ env.MUTANTS_VERSION }}
+      - uses: extractions/setup-just@v4
+        with:
+          just-version: ${{ env.JUST_VERSION }}
+      - name: Each mutant built and tested
+        run: just mutants "${{ matrix.shard }}"
+      - name: What was missed
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: mutants-${{ strategy.job-index }}
+          path: target/mutants
+          retention-days: 30
+
+  # The advisory database and the registry as they are that day: on every
+  # pull request, so a new advisory or a release that breaks the crate is
+  # seen at once, and weekly.
+  audit:
+    name: Security advisories
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit@${{ env.AUDIT_VERSION }}
+      - uses: extractions/setup-just@v4
+        with:
+          just-version: ${{ env.JUST_VERSION }}
+      - name: Each lock audited
+        run: just audit
+
+  unlocked:
+    name: Fresh resolution and minimal versions
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.FUZZ_TOOLCHAIN }}
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest@${{ env.NEXTEST_VERSION }}
+      - name: Install the toolchain Cargo.toml's rust-version names
+        run: |
+          tc=$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+          rustup toolchain install "$tc" --profile minimal --no-self-update
+          rustup target add thumbv6m-none-eabi --toolchain "$tc"
+      - uses: extractions/setup-just@v4
+        with:
+          just-version: ${{ env.JUST_VERSION }}
+      - name: Fresh resolutions on the MSRV and stable, and the least versions
+        run: just unlocked

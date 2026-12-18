@@ -259,8 +259,9 @@ fuzz target="cff" seconds="60" jobs="1":
 # AddressSanitizer, every input once, across the machine's cores (eight at
 # the most); then `seconds` of live mutation from the seeds and a sample of
 # the corpus whose replay takes about five seconds, into a folder of its own
-# under the target directory, so the corpus is never changed. A crash or a
-# timeout is written to fuzz/artifacts/<target>/.
+# under the target directory, so the corpus is never changed, and the
+# executions it made in them counted. A crash or a timeout is written to
+# fuzz/artifacts/<target>/.
 fuzz-pr target seconds="120":
     #!/usr/bin/env bash
     set -euo pipefail
@@ -314,9 +315,10 @@ fuzz-pr target seconds="120":
         if [ "$failed" -ne 0 ]; then exit 1; fi
     fi
     # Live: the seeds whole, and a sample of the corpus by size, the
-    # sample's replay about five seconds at the rate just measured; the
-    # time libFuzzer takes to read them first is added to `seconds`, at
-    # that rate, so the mutation itself has `seconds`.
+    # sample's replay about five seconds at the rate just measured. The
+    # time libFuzzer takes to read them first is timed, by one process
+    # reading them as the live one will, and added to `seconds`, so the
+    # mutation itself has `seconds`.
     sample=$((5 * rate))
     if [ "$sample" -lt 128 ]; then sample=128; fi
     seeds=$(find fuzz/seeds -maxdepth 1 -type f | wc -l)
@@ -332,8 +334,14 @@ fuzz-pr target seconds="120":
         live=("$work/sample")
         note="$sample of the corpus's $corpus_count, by size"
     fi
-    reading=$(( (seeds + sample) / rate + 1 ))
-    echo "mutate $target: $seconds s, from the seeds and $note, after about $reading s reading them"
+    start=$(date +%s%N)
+    if ! "$bin" "-artifact_prefix=$artifacts" -runs=0 -timeout=10 fuzz/seeds "${live[@]}" > "$work/read.log" 2>&1; then
+        cat "$work/read.log" >&2
+        echo "mutate $target: reading its inputs failed (the input is in $artifacts)" >&2
+        exit 1
+    fi
+    reading=$(( ($(date +%s%N) - start) / 1000000000 + 1 ))
+    echo "mutate $target: $seconds s, from the $seeds seeds and $note, after $reading s reading them"
     status=0
     "$bin" "-artifact_prefix=$artifacts" "-dict=$dict" "-max_total_time=$((seconds + reading))" -timeout=10 \
         "$work/mutated" fuzz/seeds "${live[@]}" > "$work/mutate.log" 2>&1 || status=$?
@@ -343,6 +351,9 @@ fuzz-pr target seconds="120":
         exit "$status"
     fi
     grep -E 'INITED|DONE' "$work/mutate.log" || true
+    read_runs=$(sed -n 's/^#\([0-9]*\)[[:space:]]*INITED.*/\1/p' "$work/mutate.log" | tail -n 1)
+    all_runs=$(sed -n 's/^#\([0-9]*\)[[:space:]]*DONE.*/\1/p' "$work/mutate.log" | tail -n 1)
+    echo "mutate $target: $((${all_runs:-0} - ${read_runs:-0})) executions live in about $seconds s"
 
 # Cut a fuzz target's corpus in fuzz/corpus down to the inputs that keep
 # what it covers, as CI's scheduled fuzzing does before keeping it.
@@ -368,18 +379,26 @@ _fuzz-dict target:
 
 # The full pass of cargo-mutants over the library (.cargo/mutants.toml
 # says what's left out, and which mutants are equivalent), as one shard
-# `k/n` of n. It passes where every mutant was caught or timed out, as a
+# `k/n` of n, k counted from 0 as cargo-mutants counts it (`0/1` is the
+# whole pass). It passes where every mutant was caught or timed out, as a
 # timeout is a loop a mutant made unbounded (cargo-mutants exits 3 then),
-# and fails where one was missed (2) or anything else went wrong. Its
-# output is in the target directory's mutants/; its builds are in copies
-# of the tree under TMPDIR.
-mutants shard="1/1":
+# and fails where one was missed (2) or anything else went wrong, and
+# says so where no mutant was tested. Its output is in the target
+# directory's mutants/; its builds are in copies of the tree under TMPDIR.
+# CARGO_MUTANTS_JOBS sets how many mutants are built and tested at once.
+mutants shard="0/1":
     #!/usr/bin/env bash
     set -euo pipefail
+    "{{ just_executable() }}" _shard "{{ shard }}"
     out="{{ target_dir }}/mutants/$(echo "{{ shard }}" | tr / -)"
     mkdir -p "$out"
+    : > "$out/started"
     status=0
     env -u CARGO_TARGET_DIR cargo mutants --shard "{{ shard }}" -o "$out" || status=$?
+    if [ "$status" -eq 0 ] && ! [ "$out/mutants.out/outcomes.json" -nt "$out/started" ]; then
+        echo "mutants {{ shard }}: no mutant in this shard"
+        exit 0
+    fi
     case "$status" in
     0) echo "mutants {{ shard }}: every mutant caught" ;;
     3) echo "mutants {{ shard }}: every mutant caught, some by a timeout" ;;
@@ -387,13 +406,14 @@ mutants shard="1/1":
     esac
 
 # The mutants of the library's lines a change touches since `base` (a
-# pull request's base), as one shard `k/n` of n: `git diff base...HEAD`
-# of src/, written to a file for cargo-mutants' --in-diff. A change that
-# touches no line of the library runs nothing, said so. It passes and
-# fails as `mutants` does.
-mutants-diff base="origin/main" shard="1/1":
+# pull request's base), as one shard `k/n` of n, k counted from 0: `git
+# diff base...HEAD` of src/, written to a file for cargo-mutants'
+# --in-diff. A change that touches no line of the library runs nothing,
+# said so. It passes and fails as `mutants` does.
+mutants-diff base="origin/main" shard="0/1":
     #!/usr/bin/env bash
     set -euo pipefail
+    "{{ just_executable() }}" _shard "{{ shard }}"
     out="{{ target_dir }}/mutants/diff-$(echo "{{ shard }}" | tr / -)"
     mkdir -p "$out"
     git diff "{{ base }}...HEAD" -- src > "$out/changes.diff"
@@ -403,11 +423,48 @@ mutants-diff base="origin/main" shard="1/1":
     fi
     status=0
     env -u CARGO_TARGET_DIR cargo mutants --in-diff "$out/changes.diff" --shard "{{ shard }}" -o "$out" || status=$?
+    if [ "$status" -eq 0 ] && ! [ "$out/mutants.out/outcomes.json" -nt "$out/changes.diff" ]; then
+        echo "mutants-diff {{ shard }}: no mutant in the lines of src/ changed since {{ base }}, or none in this shard"
+        exit 0
+    fi
     case "$status" in
     0) echo "mutants-diff {{ shard }}: every mutant caught" ;;
     3) echo "mutants-diff {{ shard }}: every mutant caught, some by a timeout" ;;
     *) exit "$status" ;;
     esac
+
+# How many shards `mutants-diff` takes for the change since `base`: its
+# mutants listed (nothing is built), and a shard for each `per` of them,
+# rounded up, `most` at the most. Printed as two lines, `count=N` and
+# `shards=["0/n", ...]` (`[]` for none), which CI writes to its job's
+# output to make one job a shard.
+mutants-shards base="origin/main" per="25" most="20":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    out="{{ target_dir }}/mutants/diff-list"
+    mkdir -p "$out"
+    git diff "{{ base }}...HEAD" -- src > "$out/changes.diff"
+    count=0
+    if [ -s "$out/changes.diff" ]; then
+        env -u CARGO_TARGET_DIR cargo mutants --list --in-diff "$out/changes.diff" > "$out/list.txt"
+        count=$(grep -c . "$out/list.txt" || true)
+    fi
+    n=$(( (count + {{ per }} - 1) / {{ per }} ))
+    if [ "$n" -gt {{ most }} ]; then n={{ most }}; fi
+    shards=""
+    for ((k = 0; k < n; k++)); do shards="$shards${shards:+,}\"$k/$n\""; done
+    echo "mutants-shards: $count mutants since {{ base }}, $n shards" >&2
+    echo "count=$count"
+    echo "shards=[$shards]"
+
+# A shard `k/n`, k counted from 0 and less than n, or a failure that says
+# what one is.
+_shard shard:
+    #!/usr/bin/env bash
+    if ! [[ "{{ shard }}" =~ ^([0-9]+)/([1-9][0-9]*)$ ]] || [ "${BASH_REMATCH[1]}" -ge "${BASH_REMATCH[2]}" ]; then
+        echo "\`{{ shard }}\` is no shard: give k/n, k counted from 0 and less than n (0/1 is the whole pass)" >&2
+        exit 2
+    fi
 
 # Check each lock against the RustSec advisory database with cargo-audit.
 audit:
@@ -428,6 +485,9 @@ unlocked:
     mkdir -p "$copy"
     git ls-files -z | tar --null -T - -cf - | tar -xf - -C "$copy"
     cd "$copy"
+    # The copy is a workspace of its own, so a target directory inside
+    # another project's workspace doesn't take it in.
+    printf '\n[workspace]\n' >> Cargo.toml
     export CARGO_TARGET_DIR="{{ target_dir }}/unlocked/build"
     rm -f Cargo.lock
     cargo +{{ msrv }} build --lib
