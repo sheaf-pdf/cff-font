@@ -1,0 +1,4 @@
+/target
+# cargo-mutants' output, where it's run without `-o` (the recipes give one
+# under the target directory).
+/mutants.out*

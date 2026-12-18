@@ -1,0 +1,70 @@
+[package]
+name = "cff-font"
+version = "0.1.0-alpha.1"
+edition = "2024"
+rust-version = "1.88"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/sheaf-pdf/cff-font"
+documentation = "https://docs.rs/cff-font"
+description = "Compact Font Format (CFF) and Type 2 charstrings, bounded for untrusted input, no_std"
+keywords = ["cff", "font", "opentype", "type2", "charstring"]
+categories = ["parser-implementations", "encoding", "no-std"]
+# Only what users need, so local tooling files can't end up in the package.
+include = ["/src", "/README.md", "/CHANGELOG.md", "/LICENSE-APACHE", "/LICENSE-MIT"]
+
+[dependencies]
+# The derive of the crate's errors, without std, as the crate needs core and
+# alloc alone.
+thiserror = { version = "2", default-features = false }
+
+# `cargo bench` runs the benchmarks alone, not the unit tests' harness in
+# bench mode too, so criterion's options reach them as given.
+[lib]
+bench = false
+
+[dev-dependencies]
+# The benchmarks' harness, for `cargo bench`; without its plots and HTML
+# reports, which need more than the numbers. Never built for a user of
+# the crate.
+criterion = { version = "0.7", default-features = false, features = ["cargo_bench_support"] }
+# An outside witness for the tests: its standard strings, predefined charsets
+# and predefined encodings are held to the crate's, and so is its reading of
+# the fonts the tests build (names, strings, glyphs, charstrings, subrs and
+# widths); and the benchmarks time its drawing beside the crate's. Never
+# built for a user of the crate. Its float code takes its methods from std
+# (or libm), and the tests and benchmarks run with std.
+read-fonts = { version = "0.47", default-features = false, features = ["std"] }
+# The counting allocator of `tests/allocations.rs`, which holds the heap each
+# call takes to what it charges its budget. Never built for a user of the
+# crate.
+allocation-counter = "0.8"
+
+# The benchmarks: `cargo bench`. `benches/` is outside `include`, so the
+# package carries neither them nor this target.
+[[bench]]
+name = "cff"
+harness = false
+
+# No unsafe code; every public item documented and with a `Debug`; and the
+# `fuzzing` and `kani` cfgs known, as cargo-fuzz builds with --cfg fuzzing,
+# which compiles the crate's `fuzz` module, and cargo-kani with --cfg kani,
+# which compiles its proofs. The library writes nothing to stdout or
+# stderr, nor leaves a `dbg!` behind: a caller's output is its own. The
+# tests may print (`clippy.toml`).
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+missing_debug_implementations = "warn"
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)", "cfg(kani)"] }
+
+[lints.clippy]
+print_stdout = "warn"
+print_stderr = "warn"
+dbg_macro = "warn"
+
+# The tests read, analyse, draw and subset fonts of thousands of glyphs,
+# and read 100,000 generated fonts beside read-fonts: the tests and their
+# dependencies built optimized keep `cargo test` in seconds, while debug
+# assertions and overflow checks stay on.
+[profile.test]
+opt-level = 3

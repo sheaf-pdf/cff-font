@@ -1,0 +1,6 @@
+target
+corpus
+artifacts
+coverage
+# What `just fuzz-seeds` writes for the fuzzer to begin from.
+seeds

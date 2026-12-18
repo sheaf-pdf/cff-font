@@ -1,0 +1,11 @@
+# A PDF is bytes: no line ending in one is ever changed.
+*.pdf binary
+
+# The PDFium set's tables and its recorded answers keep LF line endings on
+# every platform, as the tests read them byte for byte (cases/** and
+# programs/** are kept byte for byte by tests/pdfium/.gitattributes).
+tests/pdfium/*.tsv text eol=lf
+tests/pdfium/chromium-*.txt text eol=lf
+
+# Shell scripts run under bash on every runner.
+*.sh text eol=lf

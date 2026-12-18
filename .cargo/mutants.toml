@@ -1,0 +1,240 @@
+# cargo-mutants' settings for `just mutants` (the full pass) and
+# `just mutants-diff` (what a change touches).
+#
+# The library's code alone: the fuzz bodies, the test builders, the
+# witnesses, the proofs and the tests are test-only, and a mutant of them
+# tests the tests.
+exclude_globs = [
+    "src/fuzz.rs",
+    "src/fuzz/**",
+    "src/fixture.rs",
+    "src/fixture/**",
+    "src/witnesses.rs",
+    "src/witnesses/**",
+    "src/proofs.rs",
+    "**/tests.rs",
+    "**/tests/**",
+]
+
+# A test's timeout is three times the unmutated tests' time, and 40 s at
+# the least, so a slow runner doesn't time a test out; a timeout is a loop
+# a mutant made unbounded, which the recipes count as caught.
+timeout_multiplier = 3.0
+minimum_test_timeout = 40.0
+
+# The equivalent mutants: each changes nothing any input can tell, for the
+# reason above it, so the full pass is green only when nothing else is
+# missed. A mutant is named by its file and what it replaces where that is
+# the only such mutant in the file, and by its line and column too where it
+# isn't; a line moved by an edit above it shows as a missed mutant in the
+# next full pass, its line here then moved with it.
+exclude_re = [
+    # the trait's provided no-op: its body is `let _ = gid;`, which is ()
+    '^src/charstring/closure\.rs:\d+:\d+: replace Marker::glyph with \(\)$',
+    # the trait's provided no-op, whose body is Ok(())
+    '^src/charstring/closure\.rs:\d+:\d+: replace Marker::call -> Result<\(\), Exhausted> with Ok\(\(\)\)$',
+    # the trait's provided no-op, whose body is Ok(())
+    '^src/charstring/closure\.rs:\d+:\d+: replace Marker::mask -> Result<\(\), Refusal> with Ok\(\(\)\)$',
+    # the trait's provided no-op, whose body is Ok(())
+    '^src/charstring/closure\.rs:\d+:\d+: replace Marker::ended -> Result<\(\), Exhausted> with Ok\(\(\)\)$',
+    # never called: the machine calls no marker's seac; Marks::visit calls its
+    # own marker's (`self.then.seac()`) after the run, and a Marks is never
+    # another's marker
+    '^src/charstring/closure\.rs:\d+:\d+: replace <impl Marker for Marks<M>>::seac -> Result<\(\), Refusal> with Ok\(\(\)\)$',
+    # the fallback of u8::try_from(bytes) for a mask past 255 bytes: a mask is
+    # 12 bytes at the most (96 stems)
+    '^src/charstring/closure\.rs:600:58: replace - with / in Marks<M>::width$',
+    # RUN_BYTES is only the fast path's threshold (Machine::tokens), which
+    # reads what token-by-token reading does; a larger threshold takes the
+    # slow path more often
+    '^src/charstring/machine\.rs:72:50: replace \+ with \*$',
+    # the operands are disjoint bits (bit 0 and bit 1)
+    '^src/charstring/machine\.rs:244:13: replace \| with \^ in Seen::bits$',
+    # the operands are disjoint bits
+    '^src/charstring/machine\.rs:245:13: replace \| with \^ in Seen::bits$',
+    # the operands are disjoint bits
+    '^src/charstring/machine\.rs:246:13: replace \| with \^ in Seen::bits$',
+    # the fast path off: every token is read by Machine::token, which gives
+    # the same run (the test cap token_by_token does this on purpose)
+    '''^src/charstring/machine\.rs:\d+:\d+: replace Machine<'f, 's, O, M>::tokens -> Option<\(Operator, usize\)> with None$''',
+    # the fast path's threshold: at exactly RUN_BYTES left the slow path reads
+    # the same
+    '''^src/charstring/machine\.rs:\d+:\d+: replace < with <= in Machine<'f, 's, O, M>::tokens$''',
+    # turns the fast path off for PDFium's reading (and on otherwise, as it
+    # was): the slow path reads the same
+    '''^src/charstring/machine\.rs:\d+:\d+: replace && with \|\| in Machine<'f, 's, O, M>::tokens$''',
+    # differs only for one number before a mask that is the width (len 1,
+    # first 1): that run decides the width, so it and every frame below it are
+    # impure and no summary keeps `declares`
+    '''^src/charstring/machine\.rs:821:54: replace - with \+ in Machine<'f, 's, O, M>::mask$''',
+    # where the stems are declared the width is decided (a hintmask or moveto
+    # decided it first), so `first` is 0 and the sum is the difference
+    '''^src/charstring/machine\.rs:822:45: replace - with \+ in Machine<'f, 's, O, M>::mask$''',
+    # the rotated halves are disjoint bits within the roll's count
+    '''^src/charstring/machine\.rs:1231:46: replace \| with \^ in Machine<'f, 's, O, M>::arithmetic$''',
+    # the bits kept outside the roll and the roll's own are disjoint
+    '''^src/charstring/machine\.rs:1232:66: replace \| with \^ in Machine<'f, 's, O, M>::arithmetic$''',
+    # `written` is read only under PDFium's reading (Machine::is_written
+    # callers are all pdfium-guarded), and summaries are kept and taken only
+    # in analyses (Mode::Analysis)
+    '''^src/charstring/machine\.rs:\d+:\d+: replace &= with \|= in Machine<'f, 's, O, M>::reuse$''',
+    # as above: `written` is never read in an analysis, the one mode that
+    # takes a summary
+    '''^src/charstring/machine\.rs:\d+:\d+: replace - with \+ in Machine<'f, 's, O, M>::reuse$''',
+    # as above: `written` is never read in an analysis, the one mode that
+    # takes a summary
+    '''^src/charstring/machine\.rs:\d+:\d+: replace - with / in Machine<'f, 's, O, M>::reuse$''',
+    # Seen::bits is four bits and the width's is bit 4: disjoint
+    '''^src/charstring/machine\.rs:\d+:\d+: replace \| with \^ in Machine<'f, 's, O, M>::phase$''',
+    # the trait's provided no-op
+    '^src/charstring/outline\.rs:\d+:\d+: replace Outline::operator with \(\)$',
+    # the trait's provided no-op
+    '^src/charstring/outline\.rs:\d+:\d+: replace Outline::mask with \(\)$',
+    # where !pdfium, outline::component gives the arm below's
+    # charset.sid_to_gid(sid): a CIDFont is refused before it, a name-keyed
+    # font read as PDFium reads one takes sid_to_gid, and one read strictly
+    # takes it where the SID isn't .notdef's, which the `encoded` filter
+    # already holds when !pdfium
+    '''^src/charstring/programs\.rs:\d+:\d+: replace match guard pdfium with true in Programs<'d>::component$''',
+    # a product of 0 is 0 units, whose sign changes nothing
+    '^src/charstring\.rs:\d+:\d+: replace < with <= in Fixed::wrapping_mul$',
+    # a dividend of 0 is 0 units, whose sign changes nothing
+    '^src/charstring\.rs:186:42: replace < with <= in Fixed::checked_div$',
+    # a divisor of 0 returned None above
+    '^src/charstring\.rs:186:59: replace < with <= in Fixed::checked_div$',
+    # an injective change of the key's high bits, the same in keep and find;
+    # keys are only looked up, never read for their order
+    '^src/charstring/summary\.rs:85:21: replace & with \^ in Key::with_stems$',
+    # the operands are disjoint bits (a key's low byte is 0 before it)
+    '^src/charstring/summary\.rs:\d+:\d+: replace \| with \^ in Key::with_stems$',
+    # stems are 96 at the most, so (stems ^ 0x7F) + 1 is as injective as
+    # (stems & 0x7F) + 1 and never 0
+    '^src/charstring/summary\.rs:85:47: replace & with \^ in Key::with_stems$',
+    # writes -0 only for an exponent of 0, which only the scientific text
+    # to_f64 parses gives (core reads 1E-0 as 1E0); Display's E form never has
+    # a 0 exponent
+    '^src/dict/decimal\.rs:\d+:\d+: replace < with <= in Text::integer$',
+    # an exponent of 0 takes the first arm
+    '^src/dict/decimal\.rs:204:28: replace < with <= in Text::decimal$',
+    # an exponent of 0 takes the first arm
+    '^src/dict/decimal\.rs:212:28: replace < with <= in Text::decimal$',
+    # an operator with no entry has a slot at 0, and at(0) is the DICT's own
+    # place, which each caller takes in its place (unwrap_or(dict.place()),
+    # the Private DICT's place, top.place())
+    '''^src/dict/read\.rs:\d+:\d+: replace > with >= in Dict<'a>::entry$''',
+    # an unreadable real sets its entry aside, and an entry set aside isn't
+    # kept, the one reader of `count`
+    '^src/dict/read\.rs:589:23: replace \+= with \*= in entries$',
+    # runs the fault-only check into a sink that drops what it's given
+    '^src/dict/read\.rs:\d+:\d+: replace match guard !faults\.wants\(\) with false in finish$',
+    # two entries never begin at the same byte
+    '^src/dict/read\.rs:\d+:\d+: replace < with <= in finish$',
+    # the operands are disjoint bits
+    '^src/dict\.rs:\d+:\d+: replace \| with \^ in row$',
+    # a compile-time check's loop over a constant table; the mutant skips it,
+    # and the table holds (the crate's tests check it too)
+    '^src/dict\.rs:547:13: replace < with ==$',
+    # a compile-time check's loop over a constant table, skipped; the table
+    # holds
+    '^src/dict\.rs:547:13: replace < with >$',
+    # a compile-time check's loop over a constant table, skipped; the table
+    # holds
+    '^src/dict\.rs:588:13: replace < with ==$',
+    # a compile-time check's loop over a constant table, skipped; the table
+    # holds
+    '^src/dict\.rs:588:13: replace < with >$',
+    # a name-keyed font's walk finds no fault (a predefined charset's names
+    # are standard strings, each its glyph's first); a CIDFont's, where the
+    # sink wants none, gives it nothing
+    '^src/font/charset\.rs:\d+:\d+: replace && with \|\| in Charset::predefined$',
+    # left << 8 and a byte are disjoint bits
+    '''^src/font/charset\.rs:\d+:\d+: replace \| with \^ in <impl Iterator for Runs<'_>>::next$''',
+    # FONT_MATRIX is unreachable: Dict::array gives Table 9's default where
+    # FontMatrix isn't written, and a kept one is six numbers
+    '^src/font\.rs:\d+:\d+: delete -$',
+    # an empty INDEX's base is never read (no offset to add it to), and
+    # Index's Debug and equality don't hold it
+    '''^src/index\.rs:150:26: replace \+ with \* in Index<'a>::read$''',
+    # the fold arm is reached only by an empty slice (OffSize 1 to 4 take the
+    # arms above), which folds to 0
+    '^src/index\.rs:\d+:\d+: replace << with >> in offset$',
+    # the fold arm is reached only by an empty slice
+    '^src/index\.rs:\d+:\d+: replace \| with & in offset$',
+    # the fold arm is reached only by an empty slice
+    '^src/index\.rs:\d+:\d+: replace \| with \^ in offset$',
+    # flips the sum's sign, and only its absolute value is compared
+    '''^src/outline/draw\.rs:258:16: replace \+= with -= in Drawer<'p, P>::flex1$''',
+    # flips the sum's sign, and only its absolute value is compared
+    '''^src/outline/draw\.rs:259:16: replace \+= with -= in Drawer<'p, P>::flex1$''',
+    # every reading refuses an odd count for rlinecurve (machine::fails), so
+    # `before` is even and before % 2 is 0
+    '''^src/outline/draw\.rs:308:64: replace - with \+ in <impl Outline for Drawer<'_, P>>::operator$''',
+    # no Truncated refusal reaches it under PDFium's reading: a number its
+    # program's end cuts is read as PDFium reads it and a cut mask is the
+    # bytes it has
+    '^src/outline/draw\.rs:\d+:\d+: replace match guard why != Refusal::Truncated with true in undrawn$',
+    # the trait's provided no-op
+    '^src/outline\.rs:\d+:\d+: replace Path::hint_mask with \(\)$',
+    # the trait's provided no-op
+    '^src/outline\.rs:\d+:\d+: replace Path::counter_mask with \(\)$',
+    # a compile-time check's loop over the standard strings, skipped; the
+    # table holds (tests check it against the notes too)
+    '^src/strings\.rs:\d+:\d+: replace < with ==$',
+    # a compile-time check's loop over the standard strings, skipped; the
+    # table holds
+    '^src/strings\.rs:\d+:\d+: replace < with >$',
+    # out.len() + bytes near isize::MAX can't be reached (the output limit is
+    # far below it), and try_reserve_exact past it gives the same TooLarge
+    '^src/subset\.rs:404:31: replace > with == in subset$',
+    # as above: unreachable, and the same error past it
+    '^src/subset\.rs:404:31: replace > with >= in subset$',
+    # `found` is 0 whenever an added string is found: two are added at the
+    # most, ROS's, and the second finds only the first
+    '''^src/subset\.rs:700:67: replace \+ with - in Strings<'a, 'k>::find_or_add$''',
+    # every SID the subset looks up names a string it kept: the kept glyphs'
+    # names, the written DICTs' SID entries and ROS's, each kept before it's
+    # looked up
+    '''^src/subset\.rs:\d+:\d+: replace match guard place != Strings::LEFT with true in Strings<'a, 'k>::sid$''',
+    # a name-keyed font's Top DICT keeps no CIDCount: a CIDFont operator
+    # without ROS is set aside (Fault::Misplaced)
+    '''^src/subset\.rs:\d+:\d+: replace match guard self\.font\.is_cid\(\) with true in Plan<'p, 'a>::cid_count$''',
+    # Encoding::gid never gives GID 0, and the subset's glyph 0 is .notdef, so
+    # `new` is never 0
+    '''^src/subset\.rs:\d+:\d+: replace > with >= in Plan<'p, 'a>::encoding$''',
+    # lowest[k] is None for every k past the subset's glyphs, so the loop
+    # stops there either way
+    '''^src/subset\.rs:1168:21: replace \+ with \* in Plan<'p, 'a>::encoding$''',
+    # as above: lowest[len] is None
+    '''^src/subset\.rs:1168:25: replace < with <= in Plan<'p, 'a>::encoding$''',
+    # a tie can't happen: 256 codes take format 1 only, of at most one more
+    # range than the first 255's, so its size is never the 255's form plus 4
+    '''^src/subset\.rs:1183:22: replace < with <= in Plan<'p, 'a>::encoding$''',
+    # the Private offset's place is read only to write a name-keyed font's
+    # Private entry, which a CIDFont or a font without a Private DICT doesn't
+    # write
+    '''^src/subset\.rs:\d+:\d+: replace && with \|\| in Plan<'p, 'a>::place$''',
+    # a Top DICT keeps FDArray only with ROS (Fault::Misplaced otherwise),
+    # where the subset is a CIDFont
+    '''^src/subset\.rs:1372:38: replace match guard cid with true in Plan<'p, 'a>::top$''',
+    # as above, for FDSelect
+    '''^src/subset\.rs:1375:39: replace match guard cid with true in Plan<'p, 'a>::top$''',
+    # reached only by a non-CID subset's FDArray or FDSelect, which its Top
+    # DICT never keeps
+    '''^src/subset\.rs:\d+:\d+: delete match arm Operator::FdArray \| Operator::FdSelect in Plan<'p, 'a>::top$''',
+    # no caller asks for a subroutine past its INDEX: each site and each
+    # program numbered is one a run called, which the machine found in its
+    # INDEX
+    '^src/subset/sites\.rs:\d+:\d+: replace < with <= in Programs::of$',
+    # differs only for a Private DICT with no local subroutines numbered,
+    # whose closure keeps none and whose Local Subrs no global subroutine
+    # calls, so it's numbered None either way (a numbering of none is filtered
+    # out)
+    '^src/subset/sites\.rs:\d+:\d+: replace Programs::locals -> usize with 1$',
+    # as above: nonzero only where the difference is 0 too, and those are
+    # numbered None either way
+    '^src/subset/sites\.rs:\d+:\d+: replace - with \+ in Programs::locals$',
+    # as above (the start is never 0: the glyphs are numbered first)
+    '^src/subset/sites\.rs:\d+:\d+: replace - with / in Programs::locals$',
+    # the format (0 or 1) and the supplemented flag 0x80 are disjoint bits
+    '^src/write\.rs:\d+:\d+: replace \| with \^ in EncodingTable::write$',
+]
