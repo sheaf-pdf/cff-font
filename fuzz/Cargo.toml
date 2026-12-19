@@ -5,10 +5,12 @@
 #
 #   cargo +nightly fuzz run cff -- -dict=fuzz/cff.dict
 #
-# Each target calls the crate's `fuzz` module, which cargo-fuzz's
-# `--cfg fuzzing` compiles, and whose bodies stable unit tests run too, on
-# the seeds `just fuzz-seeds` writes, on their bytes changed and on seeded
-# inputs.
+# Each target calls the crate's `fuzz` module, which `--cfg
+# cff_font_fuzzing` compiles, a cfg of the crate's own that the recipes set
+# beside cargo-fuzz's `--cfg fuzzing` (by hand, `RUSTFLAGS="--cfg
+# cff_font_fuzzing" cargo +nightly fuzz run cff`), and whose bodies stable
+# unit tests run too, on the seeds `just fuzz-seeds` writes, on their bytes
+# changed and on seeded inputs.
 #
 # `cff` calls `cff_font::fuzz::container`, a font set read from any bytes
 # and fonts of it the input picks, from any of its fonts, under the default

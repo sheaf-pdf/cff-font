@@ -58,12 +58,19 @@ clippy:
     cargo clippy --locked --lib -- -D warnings
     cargo clippy --locked --manifest-path kani/Cargo.toml --all-targets --target-dir "{{ target_dir }}/kani" -- -D warnings
 
-# Build the fuzz targets as cargo-fuzz does (`--cfg fuzzing`), on stable,
-# and lint the library so, its `fuzz` and `fixture` modules among it, from
-# the package's files alone.
+# The cfg that compiles the crate's `fuzz` module, which the fuzz targets
+# call: set by the fuzz recipes beside cargo-fuzz's `--cfg fuzzing`, which
+# compiles nothing of the crate's, so that a crate that fuzzes itself
+# builds this one as any caller does.
+fuzz_cfg := "--cfg cff_font_fuzzing"
+
+# Build the fuzz targets as the fuzz recipes do (cargo-fuzz's `--cfg
+# fuzzing` and the crate's `fuzz_cfg`), on stable, and lint the library
+# so, its `fuzz` and `fixture` modules among it, from the package's files
+# alone.
 fuzzing:
-    RUSTFLAGS="--cfg fuzzing" cargo check --locked --manifest-path fuzz/Cargo.toml --target-dir "{{ target_dir }}/fuzzing"
-    RUSTFLAGS="--cfg fuzzing" cargo clippy --locked --lib --target-dir "{{ target_dir }}/fuzzing" -- -D warnings
+    RUSTFLAGS="--cfg fuzzing {{ fuzz_cfg }}" cargo check --locked --manifest-path fuzz/Cargo.toml --target-dir "{{ target_dir }}/fuzzing"
+    RUSTFLAGS="--cfg fuzzing {{ fuzz_cfg }}" cargo clippy --locked --lib --target-dir "{{ target_dir }}/fuzzing" -- -D warnings
 
 # Run the unit and integration tests through cargo-nextest (extra
 # arguments pass through).
@@ -263,6 +270,7 @@ fuzz target="cff" seconds="60" jobs="1":
     "{{ just_executable() }}" fuzz-seeds
     host=$(rustc -vV | sed -n 's/^host: //p')
     mkdir -p "fuzz/corpus/$target"
+    export RUSTFLAGS="{{ fuzz_cfg }}${RUSTFLAGS:+ $RUSTFLAGS}"
     args=("-dict=$dict" "-max_total_time={{ seconds }}" "-timeout=10")
     if [ "{{ jobs }}" -gt 1 ]; then args+=("-fork={{ jobs }}"); fi
     cargo +{{ fuzz_toolchain }} fuzz run --target "$host" --target-dir "{{ target_dir }}/fuzz" "$target" "fuzz/corpus/$target" fuzz/seeds -- "${args[@]}"
@@ -284,7 +292,7 @@ fuzz-pr target seconds="120":
     dict=$("{{ just_executable() }}" _fuzz-dict "$target")
     "{{ just_executable() }}" fuzz-seeds
     host=$(rustc -vV | sed -n 's/^host: //p')
-    cargo +{{ fuzz_toolchain }} fuzz build --target "$host" --target-dir "{{ target_dir }}/fuzz" "$target"
+    RUSTFLAGS="{{ fuzz_cfg }}${RUSTFLAGS:+ $RUSTFLAGS}" cargo +{{ fuzz_toolchain }} fuzz build --target "$host" --target-dir "{{ target_dir }}/fuzz" "$target"
     bin="{{ target_dir }}/fuzz/$host/release/$target"
     corpus="fuzz/corpus/$target"
     artifacts="$PWD/fuzz/artifacts/$target/"
@@ -377,7 +385,7 @@ fuzz-cmin target="cff":
     "{{ just_executable() }}" _fuzz-dict "$target" > /dev/null
     host=$(rustc -vV | sed -n 's/^host: //p')
     before=$(find "fuzz/corpus/$target" -maxdepth 1 -type f 2>/dev/null | wc -l)
-    cargo +{{ fuzz_toolchain }} fuzz cmin --target "$host" --target-dir "{{ target_dir }}/fuzz" "$target" "fuzz/corpus/$target"
+    RUSTFLAGS="{{ fuzz_cfg }}${RUSTFLAGS:+ $RUSTFLAGS}" cargo +{{ fuzz_toolchain }} fuzz cmin --target "$host" --target-dir "{{ target_dir }}/fuzz" "$target" "fuzz/corpus/$target"
     echo "fuzz-cmin $target: $before inputs, now $(find "fuzz/corpus/$target" -maxdepth 1 -type f | wc -l)"
 
 # A fuzz target's dictionary, printed; or what the targets are, and a

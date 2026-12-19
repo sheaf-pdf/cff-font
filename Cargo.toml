@@ -46,15 +46,17 @@ name = "cff"
 harness = false
 
 # No unsafe code; every public item documented and with a `Debug`; and the
-# `fuzzing` cfg known, as cargo-fuzz builds with --cfg fuzzing, which
-# compiles the crate's `fuzz` module. The library writes nothing to stdout
-# or stderr, nor leaves a `dbg!` behind: a caller's output is its own. The
-# tests may print (`clippy.toml`).
+# `cff_font_fuzzing` cfg known, which compiles the crate's `fuzz` module:
+# the fuzz recipes set it beside cargo-fuzz's --cfg fuzzing, which every
+# crate a fuzz build compiles is given, so that a crate that depends on
+# this one and fuzzes itself builds it as any caller does. The library
+# writes nothing to stdout or stderr, nor leaves a `dbg!` behind: a
+# caller's output is its own. The tests may print (`clippy.toml`).
 [lints.rust]
 unsafe_code = "forbid"
 missing_docs = "warn"
 missing_debug_implementations = "warn"
-unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)"] }
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(cff_font_fuzzing)"] }
 
 [lints.clippy]
 print_stdout = "warn"
