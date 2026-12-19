@@ -48,7 +48,7 @@ env:
 # action keeps, and nothing that could evict them.
 jobs:
   check:
-    name: Format, lints, fuzz build, tests and docs
+    name: Format, lints, fuzz build, tests, the exhaustive test and docs
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -72,6 +72,8 @@ jobs:
         run: just fuzzing
       - name: Tests and doctests
         run: just test
+      - name: Every i32 written as a DICT integer and read back
+        run: just exhaustive
       - name: Documentation
         run: just doc
 

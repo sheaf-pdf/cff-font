@@ -1,0 +1,33 @@
+# Proofs by Kani's model checker of cff-font through its public API, in a
+# workspace of their own outside the package: a crate that depends on
+# cff-font and runs `cargo kani` neither compiles nor depends on them, and
+# cff-font has no `cfg(kani)` of its own. `just kani`, or:
+#
+#   cargo kani --manifest-path kani/Cargo.toml
+#
+# Each proof's body is a function of this crate, built and linted on
+# stable (`just clippy`) and run by its tests on fixed inputs (`just
+# test`); under `--cfg kani`, its harness gives it every input.
+
+[package]
+name = "cff-font-kani"
+version = "0.0.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[workspace]
+
+[dependencies]
+cff-font = { path = ".." }
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+missing_debug_implementations = "warn"
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }
+
+[lints.clippy]
+print_stdout = "warn"
+print_stderr = "warn"
+dbg_macro = "warn"

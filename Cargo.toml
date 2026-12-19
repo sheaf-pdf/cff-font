@@ -46,16 +46,15 @@ name = "cff"
 harness = false
 
 # No unsafe code; every public item documented and with a `Debug`; and the
-# `fuzzing` and `kani` cfgs known, as cargo-fuzz builds with --cfg fuzzing,
-# which compiles the crate's `fuzz` module, and cargo-kani with --cfg kani,
-# which compiles its proofs. The library writes nothing to stdout or
-# stderr, nor leaves a `dbg!` behind: a caller's output is its own. The
+# `fuzzing` cfg known, as cargo-fuzz builds with --cfg fuzzing, which
+# compiles the crate's `fuzz` module. The library writes nothing to stdout
+# or stderr, nor leaves a `dbg!` behind: a caller's output is its own. The
 # tests may print (`clippy.toml`).
 [lints.rust]
 unsafe_code = "forbid"
 missing_docs = "warn"
 missing_debug_implementations = "warn"
-unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)", "cfg(kani)"] }
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)"] }
 
 [lints.clippy]
 print_stdout = "warn"

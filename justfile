@@ -41,18 +41,22 @@ default:
 # cargo-semver-checks, cargo-kani, pdfium-oracle and Python 3, the MSRV
 # toolchain, the fuzz nightly, and the thumbv6m-none-eabi and
 # wasm32-unknown-unknown targets.
-ci: fmt clippy fuzzing test doc no-std msrv package semver test-pdfium kani
+ci: fmt clippy fuzzing test exhaustive doc no-std msrv package semver test-pdfium kani
 
-# Check the formatting of the crate (its tests and benchmarks among it)
-# and of the fuzz targets.
+# Check the formatting of the crate (its tests and benchmarks among it),
+# of the fuzz targets and of the Kani proofs.
 fmt:
     cargo fmt --all -- --check
     cargo fmt --all --manifest-path fuzz/Cargo.toml -- --check
+    cargo fmt --all --manifest-path kani/Cargo.toml -- --check
 
-# Lint the crate with every target, then the library alone.
+# Lint the crate with every target, then the library alone; then the Kani
+# proofs' crate, its proofs' bodies and their tests, as stable builds it
+# (without `--cfg kani`, which only cargo-kani sets).
 clippy:
     cargo clippy --locked --all-targets -- -D warnings
     cargo clippy --locked --lib -- -D warnings
+    cargo clippy --locked --manifest-path kani/Cargo.toml --all-targets --target-dir "{{ target_dir }}/kani" -- -D warnings
 
 # Build the fuzz targets as cargo-fuzz does (`--cfg fuzzing`), on stable,
 # and lint the library so, its `fuzz` and `fixture` modules among it, from
@@ -66,10 +70,19 @@ fuzzing:
 test-unit *args="":
     cargo nextest run --locked {{ args }}
 
-# Run every test, then the doctests (the README's among them).
+# Run every test, then the doctests (the README's among them), then the
+# Kani proofs' bodies on fixed inputs, on stable.
 test:
     cargo nextest run --locked
     RUSTDOCFLAGS="-D warnings" cargo test --locked --doc
+    cargo test --locked --manifest-path kani/Cargo.toml --target-dir "{{ target_dir }}/kani"
+
+# The exhaustive test too long for the default suite: every `i32` written
+# as a DICT integer at each width and read back, with overflow checks on,
+# across the machine's cores (about 15 s on 32 threads, a minute and a half
+# on four). The default suite holds each form at its ends.
+exhaustive:
+    cargo test --locked --lib -- --ignored --exact write::tests::every_dict_integer_reads_back_in_each_form
 
 # Build the documentation of the public items, then of the private ones
 # too, failing on a warning.
@@ -223,10 +236,10 @@ _pdfium:
         "{{ pdfium_oracle }}" fetch --cache "{{ target_dir }}"
     fi
 
-# Prove the crate's proofs (src/proofs.rs, under `--cfg kani`) with
-# cargo-kani.
+# Prove the Kani proofs (kani/, a workspace of its own outside the
+# package, over the crate's public API) with cargo-kani.
 kani:
-    cargo kani --target-dir "{{ target_dir }}/kani"
+    cargo kani --manifest-path kani/Cargo.toml --target-dir "{{ target_dir }}/kani"
 
 # Write the seeds the fuzz targets begin from into fuzz/seeds: the fonts,
 # programs and subsets the crate's `fuzz` module builds.
@@ -470,13 +483,15 @@ _shard shard:
 audit:
     cargo audit --file Cargo.lock
     cargo audit --file fuzz/Cargo.lock
+    cargo audit --file kani/Cargo.lock
 
 # What a user who resolves afresh gets, in a copy of the tree under the
 # target directory, so the repository's lock is never touched: a fresh
 # resolution on the MSRV builds the library for the host and without std;
 # the dependencies at the least versions the manifest allows build the
 # library (on the fuzz nightly, `-Z direct-minimal-versions`); and a fresh
-# resolution's tests and doctests pass on stable.
+# resolution's tests and doctests pass on stable, and the Kani proofs'
+# crate's tests too, on a fresh resolution of its own.
 unlocked:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -497,3 +512,5 @@ unlocked:
     rm -f Cargo.lock
     cargo nextest run
     RUSTDOCFLAGS="-D warnings" cargo test --doc
+    rm -f kani/Cargo.lock
+    cargo test --manifest-path kani/Cargo.toml --target-dir "{{ target_dir }}/unlocked/kani"
