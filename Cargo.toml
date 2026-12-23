@@ -26,7 +26,7 @@ bench = false
 # The benchmarks' harness, for `cargo bench`; without its plots and HTML
 # reports, which need more than the numbers. Never built for a user of
 # the crate.
-criterion = { version = "0.7", default-features = false, features = ["cargo_bench_support"] }
+criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
 # An outside witness for the tests: its standard strings, predefined charsets
 # and predefined encodings are held to the crate's, and so is its reading of
 # the fonts the tests build (names, strings, glyphs, charstrings, subrs and
