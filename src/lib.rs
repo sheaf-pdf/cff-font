@@ -225,7 +225,9 @@ mod tests {
     #[test]
     fn the_readmes_font_is_the_example_seed() {
         let readme = include_str!("../README.md");
-        let literal = "let data: &[u8] = &[\n";
+        // Up to the bracket alone: a checkout that writes CRLF line endings
+        // (Windows') puts a CR before the newline.
+        let literal = "let data: &[u8] = &[";
         let start = readme.find(literal).expect("the example's bytes") + literal.len();
         let end = start + readme[start..].find("];").unwrap();
         let bytes: Vec<u8> = (readme[start..end].lines())
